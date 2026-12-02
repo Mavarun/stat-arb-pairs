@@ -1,6 +1,6 @@
 """Dec 2: does a cost-aware entry level, picked per block on formation bars, pay after costs?
 
-Synthetic, seeded, offline. Run: ``python scripts/run_dec02_experiments.py`` (~30 s).
+Synthetic, seeded, offline. Run: ``python scripts/run_dec02_experiments.py`` (~40 s incl. the post-hoc readings).
 
 Why: the Nov 24 second slice found the half-life 20 row loses money even at the close because its
 median gross P&L (0.041) is below its median cost (0.046), and one close late halves the half-life 5
@@ -86,6 +86,47 @@ def decide(df: pd.DataFrame) -> dict:
             "n_sig_better": int(sig_better.sum()), "n_harm": int(harm.sum()), "table": t}
 
 
+STATIC = (1.5, 2.5, 3.0)
+COST_BPS = (5.0, 20.0)  # per leg, spread + slippage split evenly; 10 is the frozen run
+
+
+def posthoc(seeds=SEEDS, half_lives=HALF_LIVES) -> pd.DataFrame:
+    """Post-hoc readings on the evaluation seeds (decide nothing; written after the verdicts).
+
+    ``static``: one fixed level for the whole run (1.5 / 2.5 / 3.0, delay 0, 10 bps) next to the
+    frozen fixed-2.0 and auto arms, to ask whether auto's gain is adaptivity or just a wider band.
+    ``cost``: fixed 2.0 vs auto at 5 and 20 bps per leg (delay 0), to ask whether it is a cost effect.
+    """
+    rows = []
+    for hl in half_lives:
+        for s in seeds:
+            p = make_beta_trend_pair(N, trend_from=252, drift_per_year=0.0, half_life=hl, seed=s)
+            for lvl in STATIC:
+                r = formation_trading_backtest(p.y, p.x, z_enter=lvl)
+                rows.append({"reading": "static", "half_life": hl, "cost_bps": 10.0, "seed": s,
+                             "arm": f"z{lvl}", "sharpe": r.sharpe, "cost": r.cost_paid, "trades": r.trades})
+            for c in COST_BPS:
+                for arm, ze in ARMS.items():
+                    r = formation_trading_backtest(p.y, p.x, z_enter=ze, z_enter_grid=GRID,
+                                                   spread_bps=c / 2, slippage_bps=c / 2)
+                    rows.append({"reading": "cost", "half_life": hl, "cost_bps": c, "seed": s, "arm": arm,
+                                 "sharpe": r.sharpe, "cost": r.cost_paid, "trades": r.trades})
+    return pd.DataFrame(rows)
+
+
+def static_table(ph: pd.DataFrame, df: pd.DataFrame) -> pd.DataFrame:
+    """Median Sharpe per half-life for every static level, fixed 2.0 and auto (delay 0, 10 bps)."""
+    base = df[df.delay == 0].assign(arm=lambda d: d.arm.map({"fixed": "z2.0", "auto": "auto"}))
+    both = pd.concat([ph[ph.reading == "static"], base])
+    return both.pivot_table(index="half_life", columns="arm", values="sharpe", aggfunc="median")
+
+
+def cost_table(ph: pd.DataFrame) -> pd.DataFrame:
+    """Per (half-life, cost): medians of fixed and auto, auto's wins / losses (raw sign test)."""
+    c = ph[ph.reading == "cost"].rename(columns={"cost_bps": "jump"}).drop(columns="cost")
+    return B.paired(c, "fixed", "auto").rename(columns={"jump": "cost_bps"})
+
+
 def main() -> None:
     df = run()
     RESULTS.mkdir(exist_ok=True)
@@ -93,6 +134,10 @@ def main() -> None:
     d = decide(df)
     print(d["table"].round(3).to_string(index=False))
     print({k: v for k, v in d.items() if k != "table"})
+    ph = posthoc()
+    ph.to_csv(RESULTS / "dec02_posthoc.csv", index=False)
+    print(static_table(ph, df).round(3).to_string())
+    print(cost_table(ph).round(3).to_string(index=False))
 
 
 if __name__ == "__main__":

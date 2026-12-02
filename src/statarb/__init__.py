@@ -17,7 +17,7 @@ from .kalman import kalman_hedge, static_hedge_path
 from .screening import benjamini_hochberg, screen_pairs, screen_summary
 from .rescreen import compare_rank_policies, compare_rules, universe_formation_backtest
 from .rank import annotate_half_lives, score_discoveries, select_top
-from .formation import choose_time_stop_multiple, formation_trading_backtest
+from .formation import choose_time_stop_multiple, choose_z_enter, formation_trading_backtest
 from .nested import SELECTION_RULES, compare_fixed_vs_nested, nested_kalman_backtest, tune_q, tune_q_beta
 from .params import (
     ANNUALIZATION,
@@ -40,6 +40,7 @@ __all__ = [
     "BORROW_BPS",
     "SELECTION_RULES",
     "choose_time_stop_multiple",
+    "choose_z_enter",
     "formation_trading_backtest",
     "tune_q",
     "MIN_TRAIN_OBS",

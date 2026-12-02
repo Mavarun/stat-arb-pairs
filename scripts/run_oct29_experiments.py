@@ -16,7 +16,13 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from statarb.formation import formation_trading_backtest
+from functools import partial
+
+from statarb.formation import formation_trading_backtest as _ftb
+from statarb.params import Z_ENTER
+
+# Pinned to the fixed entry level this slice ran with (the OLS default is 'auto' since Dec 2).
+formation_trading_backtest = partial(_ftb, z_enter=Z_ENTER)
 from statarb.synth import make_broken_pair
 
 SEEDS = range(900, 912)  # 12 seeds, new for this slice

@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from statarb.formation import compare_hedges
+from statarb.params import Z_ENTER
 from statarb.kalman import kalman_hedge, static_hedge_path
 from statarb.ou import fit_ou
 from statarb.screening import screen_pairs, screen_summary
@@ -62,7 +63,7 @@ def walk_forward() -> pd.DataFrame:
         for s in range(N_SEEDS):
             kw = {} if path is None else {"beta_path": path}
             p = make_ou_pair(n, half_life=5, seed=100 + s, **kw)
-            res.append(compare_hedges(p.y, p.x))
+            res.append(compare_hedges(p.y, p.x, z_enter=Z_ENTER))  # pinned: the OLS default is 'auto' since Dec 2
         sr = np.array([[t.loc["ols", "sharpe"], t.loc["kalman", "sharpe"]] for t in res])
         tr = np.array([[t.loc["ols", "total_return"], t.loc["kalman", "total_return"]] for t in res])
         rows.append({"scenario": name, "median_sharpe_ols": np.median(sr[:, 0]),

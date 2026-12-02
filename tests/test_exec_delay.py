@@ -19,8 +19,10 @@ def test_zero_delay_is_the_default_book():
 
 
 def test_one_bar_delay_shifts_positions_inside_blocks():
+    # fixed entry level: the auto level (the OLS default since Dec 2) is re-chosen for the delay
     p = _pair()
-    a, b = formation_trading_backtest(p.y, p.x), formation_trading_backtest(p.y, p.x, exec_delay=1)
+    a = formation_trading_backtest(p.y, p.x, z_enter=2.0)
+    b = formation_trading_backtest(p.y, p.x, exec_delay=1, z_enter=2.0)
     pa, pb = a.positions.to_numpy(), b.positions.to_numpy()
     for k in range(a.n_windows - 1):  # all but the last block (forced flat on its last bar)
         blk = slice(k * 63, (k + 1) * 63)

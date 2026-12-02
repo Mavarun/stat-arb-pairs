@@ -281,7 +281,7 @@ def formation_trading_backtest(
     hedge: str = "ols",
     formation: int = FORMATION,
     trading: int = TRADING,
-    z_enter: float | str = Z_ENTER,
+    z_enter: float | str | None = None,
     z_exit: float = Z_EXIT,
     spread_bps: float = SPREAD_BPS,
     slippage_bps: float = SLIPPAGE_BPS,
@@ -349,10 +349,13 @@ def formation_trading_backtest(
     first ``exec_delay`` bars keep the carried-in position. Every stop, gate and halt acts on the
     decided path, so it fires late too. The final block's forced flat on its last bar is still
     executed on time (slightly optimistic for the delayed book).
-    ``z_enter="auto"`` (off by default; the fixed ``Z_ENTER`` is every earlier slice) picks each
-    block's entry level from ``z_enter_grid`` on that block's formation bars only
-    (``choose_z_enter``, net of the same costs and the same ``exec_delay``); OLS hedge only.
-    ``windows["z_enter_used"]`` records the level each block traded with.
+    ``z_enter="auto"`` picks each block's entry level from ``z_enter_grid`` on that block's
+    formation bars only (``choose_z_enter``, net of the same costs and the same ``exec_delay``);
+    OLS hedge only. With ``z_stop`` set, grid levels at or above it are dropped.
+    ``windows["z_enter_used"]`` records the level each block traded with. The default
+    ``z_enter=None`` is ``"auto"`` for the OLS hedge since 2026-12-02 (the Dec 2 slice passed its
+    pre-set bar) and the fixed ``Z_ENTER`` (2.0) for the Kalman hedges; pass ``z_enter=Z_ENTER``
+    for the fixed-2.0 OLS book of every earlier slice (their scripts pin it).
     """
     both = pd.concat(
         [pd.Series(y, dtype=float).rename("y"), pd.Series(x, dtype=float).rename("x")], axis=1
@@ -367,9 +370,14 @@ def formation_trading_backtest(
         raise ValueError("exec_delay must be a non-negative integer")
     if gate_p is not None and gate_quantile is not None:
         raise ValueError("gate_p and gate_quantile are exclusive")
+    if z_enter is None:
+        z_enter = "auto" if hedge == "ols" else Z_ENTER
     auto_enter = isinstance(z_enter, str)
     if auto_enter and (z_enter != "auto" or hedge != "ols"):
         raise ValueError("z_enter must be a number, or 'auto' with the OLS hedge")
+    grid = tuple(g for g in z_enter_grid if z_stop is None or g < float(z_stop))
+    if auto_enter and not grid:
+        raise ValueError("no z_enter_grid level is below z_stop")
     yv, xv = both["y"].to_numpy(), both["x"].to_numpy()
     gate_level = float("nan") if gate_p is None else float(gate_p)
     ref_hl = float("nan")
@@ -406,7 +414,7 @@ def formation_trading_backtest(
             yv[f_sl], xv[f_sl], yv[t_sl], xv[t_sl], hedge, q_beta, q_alpha, q_drift
         )
         z_in = (
-            choose_z_enter(yv[f_sl], xv[f_sl], grid=z_enter_grid, z_exit=z_exit, rate=rate, n_legs=n_legs,
+            choose_z_enter(yv[f_sl], xv[f_sl], grid=grid, z_exit=z_exit, rate=rate, n_legs=n_legs,
                            exec_delay=int(exec_delay))
             if auto_enter else float(z_enter)
         )
@@ -536,6 +544,10 @@ def formation_trading_backtest(
 
 
 def compare_hedges(y: pd.Series, x: pd.Series, **kwargs) -> pd.DataFrame:
-    """Run the same walk-forward with the static and the Kalman hedge."""
+    """Run the same walk-forward with the static and the Kalman hedge.
+
+    Pass ``z_enter=Z_ENTER`` to compare both at the same fixed entry level (the OLS default is
+    ``"auto"`` since Dec 2, which the Kalman hedges do not support).
+    """
     rows = {h: formation_trading_backtest(y, x, hedge=h, **kwargs).as_dict() for h in ("ols", "kalman")}
     return pd.DataFrame(rows).T

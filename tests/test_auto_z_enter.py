@@ -12,12 +12,29 @@ def _pair(seed=3, hl=10.0):
     return make_beta_trend_pair(1260, trend_from=252, drift_per_year=0.0, half_life=hl, seed=seed)
 
 
-def test_exported_and_default_is_fixed():
+def test_exported_and_default_is_auto_on_ols_fixed_on_kalman():
     assert "choose_z_enter" in statarb.__all__
     p = _pair()
     a = formation_trading_backtest(p.y, p.x)
-    b = formation_trading_backtest(p.y, p.x, z_enter=2.0)
-    assert a.sharpe == b.sharpe and (a.windows.z_enter_used == 2.0).all()
+    b = formation_trading_backtest(p.y, p.x, z_enter="auto")
+    assert a.sharpe == b.sharpe and list(a.windows.z_enter_used) == list(b.windows.z_enter_used)
+    k = formation_trading_backtest(p.y, p.x, hedge="kalman")
+    assert (k.windows.z_enter_used == 2.0).all()
+
+
+def test_pinned_fixed_book_is_the_pre_dec02_default():
+    p = _pair()
+    f = formation_trading_backtest(p.y, p.x, z_enter=2.0)
+    assert (f.windows.z_enter_used == 2.0).all()
+    assert f.sharpe != formation_trading_backtest(p.y, p.x).sharpe
+
+
+def test_z_stop_drops_grid_levels_at_or_above_it():
+    p = _pair()
+    r = formation_trading_backtest(p.y, p.x, z_stop=2.5)
+    assert r.windows.z_enter_used.max() < 2.5
+    with pytest.raises(ValueError):
+        formation_trading_backtest(p.y, p.x, z_stop=1.2)
 
 
 def test_auto_picks_from_grid_and_records_it():

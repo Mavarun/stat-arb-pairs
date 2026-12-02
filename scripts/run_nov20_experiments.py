@@ -32,7 +32,13 @@ from scipy.stats import binomtest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from statarb.formation import formation_trading_backtest  # noqa: E402
+from functools import partial
+
+from statarb.formation import formation_trading_backtest as _ftb  # noqa: E402
+from statarb.params import Z_ENTER  # noqa: E402
+
+# Pinned to the fixed entry level this slice ran with (the OLS default is 'auto' since Dec 2).
+formation_trading_backtest = partial(_ftb, z_enter=Z_ENTER)
 from statarb.synth import make_beta_jump_pair  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))

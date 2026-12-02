@@ -30,7 +30,7 @@ These are textbook starting points, frozen before looking at KO/PEP:
 
 | Name | Default | Role |
 | --- | --- | --- |
-| `Z_ENTER` | 2.0 | Open when \\|z\\| exceeds this |
+| `Z_ENTER` | 2.0 | Open when \\|z\\| exceeds this (the OLS formation book picks it per block from 1.5-3.0 since Dec 2; see the Dec 2 slice) |
 | `Z_EXIT` | 0.5 | Flatten when \\|z\\| mean-reverts through this |
 | `Z_WINDOW` | 60 | Rolling z window (only if `z_mode='rolling'`) |
 | `SPREAD_BPS` | 5 | Bid-ask, per leg, on \\|\u0394position\\| |
@@ -689,6 +689,68 @@ Reading:
   to see a break) was not tried.
 - The Kalman hedge and the CUSUM halt were not re-run at slower half-lives.
 
+## Dec 2 slice: a cost-aware entry level per block, and it ships ON (but a static 2.5 would have done better)
+
+The Nov 24 second slice found the half-life 20 row loses money even at the close because its median gross P&L is
+below its median cost, and the entry level `Z_ENTER = 2.0` was frozen on Oct 5 as a textbook guess and never
+chosen. `z_enter="auto"` picks each block's level from {1.5, 2.0, 2.5, 3.0} by replaying that block's formation
+residual net of the same costs and the same execution delay (`choose_z_enter`; ties go to the higher level). It
+reads formation bars only, so the choice is causal. Default book (OLS, carry on, 252-bar formation, 63-bar blocks,
+10 bps per leg) on stable pairs, half-lives 5 / 10 / 20, delays 0 / 1, 20 new seeds (2100-2119).
+`python scripts/run_dec02_experiments.py` (~20 s); `results/dec02_auto_z_enter.csv`, `results/dec02_posthoc.csv`.
+
+Rules fixed before the run (Holm over the 6 paired sign tests, auto vs fixed 2.0): **H1** auto's median Sharpe is
+above fixed in >= 4 of 6 rows and better with Holm p < 0.05 in >= 2; **H2** no row is worse with Holm p < 0.05 and a
+median more than 0.10 below fixed. Ships ON only if both pass. Expectation (dev seeds 1-3: 8 wins / 10 losses):
+H1 fails. **The expectation was wrong: H1 and H2 both pass, so it ships ON.**
+
+| half-life | delay | median Sharpe, fixed 2.0 | auto | auto better / worse | Holm p |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 0 | 0.966 | 0.818 | 7 / 13 | 0.790 |
+| 5 | 1 | 0.598 | 0.510 | 7 / 13 | 0.790 |
+| 10 | 0 | 0.319 | 0.344 | 11 / 9 | 0.824 |
+| 10 | 1 | 0.185 | 0.231 | 16 / 4 | 0.047 |
+| 20 | 0 | -0.176 | 0.039 | 17 / 3 | 0.015 |
+| 20 | 1 | -0.183 | -0.051 | 17 / 3 | 0.015 |
+
+- **What ships:** `formation_trading_backtest(z_enter=None)` now means `"auto"` for the OLS hedge (fixed 2.0 for the
+  Kalman hedges, which do not support it). Every earlier experiment script pins `z_enter=Z_ENTER`, so every earlier
+  table still reproduces. Pass `z_enter=2.0` for the old book.
+- **The regression is real, just not significant:** half-life 5 loses on 13 of 20 seeds in both rows, and the
+  same-close median drops by 0.147. H2 only forbids a *significant* material loss. Fast pairs pay for the change.
+- Auto trades less and pays less cost in every row. At half-life 20, same close, median cost falls 0.046 -> 0.036,
+  and median gross falls only 0.040 -> 0.035.
+
+### Post-hoc readings (decide nothing; written after the verdicts)
+
+| half-life | static 1.5 | static 2.0 | static 2.5 | static 3.0 | auto |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 0.588 | 0.966 | 0.967 | 0.698 | 0.818 |
+| 10 | -0.053 | 0.319 | 0.452 | 0.421 | 0.344 |
+| 20 | -0.568 | -0.176 | 0.085 | 0.134 | 0.039 |
+
+- **The gain is mostly a wider band, not adaptivity.** One static 2.5 for the whole run beats auto in all three rows
+  (same close, 10 bps) and matches 2.0 on the fast pairs. That level was read off the evaluation seeds, so it cannot
+  ship from this slice; it needs its own pre-registered test on fresh seeds.
+- **Auto is a cost hedge.** At 5 bps per leg it loses to fixed 2.0 in every row (half-life 10: 1.085 -> 0.925,
+  5 / 15). At 20 bps it wins 20 / 0 in every row, but every row still loses money (half-life 5: -0.577 -> -0.003).
+
+### What the tests check
+
+`test_auto_z_enter.py`: the new default, the pin to 2.0, a one-level grid equal to that fixed book, causality (a
+change in the last block moves neither the choices nor earlier positions), higher costs choose a higher level,
+`z_stop` dropping grid levels, bad values. `test_dec02_protocol.py`: frozen design, fresh seeds, dev observations.
+`test_dec02_claims.py` / `test_dec02_posthoc.py`: one cell of each csv reproduces, verdicts recompute, the half-life 5
+regression and the post-hoc claims. `test_dec02_readme_numbers.py`: every number in this section.
+
+### Weaknesses
+
+- The level is chosen on 252 in-sample formation bars and jumps between 1.5 and 3.0 from block to block. The static
+  2.5 result says the noise in that choice costs Sharpe.
+- Fast pairs (half-life 5) lose 7 / 13 under auto. The pass came from the slow and delayed rows.
+- Stable synthetic pairs only, one cost level for the decision, OLS only. `universe_formation_backtest` (re-screen)
+  still trades a fixed 2.0.
+
 ## Nov 24 slice (second): executing one close late, and the slow pairs were already losing
 
 Every slice since Oct 5 lists same-close execution as optimistic (Assumptions) and none measured it.
@@ -1201,7 +1263,7 @@ or `jupyter nbconvert --to notebook --execute notebooks/pairs_trading.ipynb`. Sa
 
 ```
 src/statarb/     cointegration, signals, backtest, data, synth, ou, kalman, screening, formation, rescreen, nested, rank, breakwatch, gatecal
-scripts/         run_oct05_experiments.py, run_oct09_experiments.py, run_oct14_experiments.py, run_oct20_experiments.py, run_oct29_experiments.py, run_nov03_experiments.py, run_nov03_calibration.py, run_nov08_experiments.py, run_nov08_calibration.py, run_nov11..nov20c_experiments.py, run_nov22_experiments.py, run_nov24_experiments.py
+scripts/         run_oct05_experiments.py, run_oct09_experiments.py, run_oct14_experiments.py, run_oct20_experiments.py, run_oct29_experiments.py, run_nov03_experiments.py, run_nov03_calibration.py, run_nov08_experiments.py, run_nov08_calibration.py, run_nov11..nov20c_experiments.py, run_nov22_experiments.py, run_nov24_experiments.py, run_nov24b_experiments.py, run_dec02_experiments.py
 tests/           synthetic-data unit tests
 notebooks/       walk-forward KO/PEP (or sample) pipeline
 data/            make_sample.py + sample_ko_pep.csv (sample, not live)
@@ -1209,4 +1271,4 @@ data/            make_sample.py + sample_ko_pep.csv (sample, not live)
 
 ## What is still out of scope
 
-Johansen-traded eigenvectors, execution at the open, borrow recall / locate, taxes, a bundled public tape, and any claim that a backtest Sharpe survives contact with a broker. Ranking/capping of re-screened discoveries and an OU time-stop on formation/re-screen books landed in the Oct 14 slice; joint `q_alpha` tuning, a flat borrow fee and regularised nested selection landed on Oct 20; planted cointegration breaks and an adverse-z stop-loss landed on Oct 29; a CUSUM halt and an Engle-Granger formation gate landed on Nov 3; a half-life-calibrated gate level (`gate_quantile`, off) landed on Nov 8.
+Johansen-traded eigenvectors, execution at the open, borrow recall / locate, taxes, a bundled public tape, and any claim that a backtest Sharpe survives contact with a broker. Ranking/capping of re-screened discoveries and an OU time-stop on formation/re-screen books landed in the Oct 14 slice; joint `q_alpha` tuning, a flat borrow fee and regularised nested selection landed on Oct 20; planted cointegration breaks and an adverse-z stop-loss landed on Oct 29; a CUSUM halt and an Engle-Granger formation gate landed on Nov 3; a half-life-calibrated gate level (`gate_quantile`, off) landed on Nov 8; a per-block cost-aware entry level (`z_enter="auto"`, ON for the OLS book) landed on Dec 2.

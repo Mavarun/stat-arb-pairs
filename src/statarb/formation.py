@@ -355,7 +355,10 @@ def formation_trading_backtest(
     ``windows["z_enter_used"]`` records the level each block traded with. The default
     ``z_enter=None`` is ``"auto"`` for the OLS hedge since 2026-12-02 (the Dec 2 slice passed its
     pre-set bar) and the fixed ``Z_ENTER`` (2.0) for the Kalman hedges; pass ``z_enter=Z_ENTER``
-    for the fixed-2.0 OLS book of every earlier slice (their scripts pin it).
+    for the fixed-2.0 OLS book of every earlier slice (their scripts pin it). A static 2.5 for
+    the OLS default was tested against ``"auto"`` on 2026-12-04 on fresh seeds and failed both
+    pre-set rules (no significant edge at 10 bps; significantly worse at 20 bps per leg and at
+    5 bps on fast pairs), so the default stays ``"auto"``; ``z_enter=2.5`` remains a valid choice.
     """
     both = pd.concat(
         [pd.Series(y, dtype=float).rename("y"), pd.Series(x, dtype=float).rename("x")], axis=1

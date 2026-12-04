@@ -82,3 +82,23 @@ def test_grid_must_clear_exit():
     p = _pair()
     with pytest.raises(ValueError):
         choose_z_enter(p.y.to_numpy()[:252], p.x.to_numpy()[:252], grid=(0.4, 2.0), z_exit=0.5)
+
+
+def test_default_follows_the_dec04_verdict():
+    """Dec 4 tested a static 2.5 as the OLS default; it shipped OFF, so None must still mean auto."""
+    import importlib.util
+    from pathlib import Path
+
+    import pandas as pd
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("e1204d", root / "scripts" / "run_dec04_experiments.py")
+    e = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(e)
+    verdict = e.decide(pd.read_csv(root / "results" / "dec04_static_z_enter.csv"))
+    p = _pair()
+    default = formation_trading_backtest(p.y, p.x)
+    static = formation_trading_backtest(p.y, p.x, z_enter=2.5)
+    assert not verdict["ship_on"]
+    assert default.sharpe == formation_trading_backtest(p.y, p.x, z_enter="auto").sharpe
+    assert default.sharpe != static.sharpe and (static.windows.z_enter_used == 2.5).all()

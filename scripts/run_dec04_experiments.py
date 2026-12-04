@@ -1,6 +1,6 @@
 """Dec 4: does one static entry level of 2.5 beat the shipped per-block ``z_enter="auto"``?
 
-Synthetic, seeded, offline. Run: ``python scripts/run_dec04_experiments.py`` (~60 s).
+Synthetic, seeded, offline. Run: ``python scripts/run_dec04_experiments.py`` (~60 s incl. the post-hoc readings).
 
 Why: Dec 2 shipped ``z_enter="auto"`` ON for the OLS book (it passed its pre-set bar against fixed
 2.0). A post-hoc reading on the same evaluation seeds (2100-2119) then found one static 2.5 for the
@@ -43,6 +43,7 @@ import sys
 from pathlib import Path
 
 import pandas as pd
+from scipy.stats import binomtest, spearmanr
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -108,6 +109,57 @@ def decide(df: pd.DataFrame) -> dict:
             "n_sig_better": int(sig_better.sum()), "n_harm": n_harm, "primary": p, "cost": c}
 
 
+def replication(df: pd.DataFrame) -> pd.DataFrame:
+    """Post-hoc (decides nothing): does the Dec 2 ship (auto over fixed 2.0) hold on these fresh seeds?
+
+    Same paired sign test and Holm over the 6 primary rows as Dec 2, read off the reference arm.
+    """
+    return table(df, "primary", a="z2.0", b="auto")
+
+
+STATIC_LEVELS = GRID
+
+
+def block_choices(seeds=SEEDS, half_lives=HALF_LIVES) -> pd.DataFrame:
+    """Post-hoc (decides nothing): per trading block, the level auto chose on formation bars and the
+    block's net return under every static level (delay 0, 10 bps), so the choice can be scored against
+    the level that turned out best on that block's own trading bars (hindsight, never tradable).
+    Static books carry positions across blocks, so a block's return depends a little on its history.
+    """
+    rows = []
+    for hl in half_lives:
+        for s in seeds:
+            p = make_beta_trend_pair(N, trend_from=252, drift_per_year=0.0, half_life=hl, seed=s)
+            a = formation_trading_backtest(p.y, p.x, z_enter="auto", z_enter_grid=GRID).windows
+            st = {lvl: formation_trading_backtest(p.y, p.x, z_enter=lvl).windows.net_return.to_numpy()
+                  for lvl in STATIC_LEVELS}
+            for b in range(len(a)):
+                row = {"half_life": hl, "seed": s, "block": b, "chosen": float(a.z_enter_used.iloc[b]),
+                       "auto_ret": float(a.net_return.iloc[b])}
+                row.update({f"ret_z{lvl}": float(st[lvl][b]) for lvl in STATIC_LEVELS})
+                rows.append(row)
+    out = pd.DataFrame(rows)
+    rets = out[[f"ret_z{lvl}" for lvl in STATIC_LEVELS]].to_numpy()
+    out["best"] = [STATIC_LEVELS[i] for i in rets.argmax(axis=1)]
+    return out
+
+
+def choice_skill(bc: pd.DataFrame) -> pd.DataFrame:
+    """Per half-life: how often the formation choice equals the hindsight-best level (chance 0.25),
+    a one-sided binomial p of that match rate against chance, the Spearman rank correlation of chosen
+    vs best, and the mean block net return in bps of auto, the hindsight oracle and static 2.5."""
+    out = []
+    for hl, g in bc.groupby("half_life"):
+        rets = g[[f"ret_z{lvl}" for lvl in STATIC_LEVELS]].to_numpy()
+        hits = int((g.chosen == g.best).sum())
+        out.append({"half_life": hl, "blocks": len(g), "match": hits / len(g),
+                    "match_p": float(binomtest(hits, len(g), 1 / len(STATIC_LEVELS), alternative="greater").pvalue),
+                    "spearman": float(spearmanr(g.chosen, g.best).statistic),
+                    "auto_bps": 1e4 * float(g.auto_ret.mean()), "oracle_bps": 1e4 * float(rets.max(axis=1).mean()),
+                    "z2.5_bps": 1e4 * float(g["ret_z2.5"].mean())})
+    return pd.DataFrame(out)
+
+
 def main() -> None:
     df = run()
     RESULTS.mkdir(exist_ok=True)
@@ -116,6 +168,10 @@ def main() -> None:
     print(d["primary"].round(3).to_string(index=False))
     print(d["cost"].round(3).to_string(index=False))
     print({k: v for k, v in d.items() if k not in ("primary", "cost")})
+    print(replication(df).round(3).to_string(index=False))
+    bc = block_choices()
+    bc.to_csv(RESULTS / "dec04_block_choices.csv", index=False)
+    print(choice_skill(bc).round(3).to_string(index=False))
 
 
 if __name__ == "__main__":

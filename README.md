@@ -30,7 +30,7 @@ These are textbook starting points, frozen before looking at KO/PEP:
 
 | Name | Default | Role |
 | --- | --- | --- |
-| `Z_ENTER` | 2.0 | Open when \\|z\\| exceeds this (the OLS formation book picks it per block from 1.5-3.0 since Dec 2; see the Dec 2 slice) |
+| `Z_ENTER` | 2.0 | Open when \\|z\\| exceeds this (the OLS formation book picks it per block from 1.5-3.0 since Dec 2; a static 2.5 failed on fresh seeds on Dec 4; see those slices) |
 | `Z_EXIT` | 0.5 | Flatten when \\|z\\| mean-reverts through this |
 | `Z_WINDOW` | 60 | Rolling z window (only if `z_mode='rolling'`) |
 | `SPREAD_BPS` | 5 | Bid-ask, per leg, on \\|\u0394position\\| |
@@ -689,6 +689,99 @@ Reading:
   to see a break) was not tried.
 - The Kalman hedge and the CUSUM halt were not re-run at slower half-lives.
 
+## Dec 4 slice: a static 2.5 entry level does not beat the shipped auto on fresh seeds, so it ships OFF
+
+On Dec 2 a post-hoc reading on that slice's own evaluation seeds found one static 2.5 band beat the newly shipped
+`z_enter="auto"` in every half-life row. A level read off the evaluation seeds cannot ship from them, so this slice
+is its own pre-registered test: arms `auto` (the shipped OLS default), `z2.5` (the challenger) and `z2.0` (the
+pre-Dec 2 book, a reference that decides nothing), on the Dec 2 book (OLS, carry on, 252-bar formation, 63-bar
+blocks, stable pairs) with 20 seeds no earlier script used (2200-2219). Primary rows: half-lives 5 / 10 / 20 x
+delays 0 / 1 at 10 bps per leg. Cost rows: the same half-lives at 5 and 20 bps per leg, delay 0.
+`python scripts/run_dec04_experiments.py` (~60 s); `results/dec04_static_z_enter.csv`,
+`results/dec04_block_choices.csv`. The protocol commit was pushed before the first evaluation run.
+
+Rules fixed before the run (the same bar auto cleared on Dec 2; Holm within the 6 primary and, separately, the 6
+cost rows): **H1** z2.5's median Sharpe is above auto in >= 4 of 6 primary rows and better with Holm p < 0.05 in
+>= 2; **H2** in none of the 12 rows is z2.5 worse with Holm p < 0.05 and a median more than 0.10 below auto. Ships
+ON (the OLS default becomes 2.5) only if both pass. Expectation (dev seeds 4-6: 13 wins / 5 losses on primary
+rows, 0 / 9 at 20 bps): H1 passes, H2 fails. **H1 and H2 both fail, so it ships OFF; the default stays auto.**
+The expectation was wrong about H1: the Dec 2 post-hoc edge did not survive fresh seeds.
+
+### Primary rows (10 bps per leg; median Sharpe; z2.5 better / worse than auto)
+
+| half-life | delay | auto | static 2.5 | z2.5 better / worse | Holm p |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 0 | 0.717 | 0.839 | 14 / 6 | 0.692 |
+| 5 | 1 | 0.430 | 0.478 | 11 / 9 | 1.000 |
+| 10 | 0 | 0.411 | 0.401 | 12 / 8 | 1.000 |
+| 10 | 1 | 0.290 | 0.271 | 14 / 6 | 0.692 |
+| 20 | 0 | -0.055 | -0.020 | 9 / 11 | 1.000 |
+| 20 | 1 | 0.050 | -0.027 | 13 / 7 | 1.000 |
+
+### Cost rows (delay 0)
+
+| half-life | bps per leg | auto | static 2.5 | z2.5 better / worse | Holm p |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 5 | 1.677 | 1.446 | 2 / 18 | 0.002 |
+| 5 | 20 | -0.093 | -0.293 | 4 / 16 | 0.035 |
+| 10 | 5 | 0.984 | 1.034 | 8 / 12 | 0.526 |
+| 10 | 20 | -0.237 | -0.534 | 1 / 19 | 0.000 |
+| 20 | 5 | 0.555 | 0.526 | 13 / 7 | 0.526 |
+| 20 | 20 | -0.561 | -0.748 | 1 / 19 | 0.000 |
+
+- **H1 fails:** z2.5 is ahead on median in 3 of 6 primary rows and no Holm p is below 0.69. The half-life 5 gain
+  (0.717 -> 0.839, 14 / 6) is the largest and is not significant.
+- **H2 fails in 4 cost rows.** Auto moves its band with cost (median mean level 1.72 at 5 bps and 2.83 at 20 bps
+  for half-life 5); a static band cannot. At 20 bps z2.5 loses 16-19 of 20 seeds in every half-life, and at
+  5 bps it loses 18 of 20 at half-life 5 because auto trades a narrower band there. Every 20 bps row still loses
+  money under both arms.
+- **What ships:** nothing changes. `z_enter=None` is still `"auto"` for the OLS hedge; `z_enter=2.5` is a valid
+  explicit choice. A test ties the default to this committed verdict.
+
+### Post-hoc readings (decide nothing; written after the verdicts)
+
+Does the Dec 2 ship (auto over fixed 2.0) hold on these fresh seeds? Same paired test, Holm over the 6 rows:
+
+| half-life | delay | fixed 2.0 | auto | auto better / worse | Holm p |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 0 | 0.770 | 0.717 | 9 / 11 | 1.000 |
+| 5 | 1 | 0.423 | 0.430 | 11 / 9 | 1.000 |
+| 10 | 0 | 0.241 | 0.411 | 16 / 4 | 0.047 |
+| 10 | 1 | 0.224 | 0.290 | 10 / 10 | 1.000 |
+| 20 | 0 | -0.268 | -0.055 | 18 / 2 | 0.002 |
+| 20 | 1 | -0.216 | 0.050 | 17 / 3 | 0.013 |
+
+The Dec 2 rules would pass again (5 of 6 ahead, 3 significant, no significant harm), and half-life 5 same close
+is again behind (9 / 11). How good is the per-block choice? Scored against the level that turned out best on each
+block's own trading bars (hindsight, never tradable; 320 blocks per half-life, delay 0, 10 bps):
+
+| half-life | match rate (chance 0.25) | one-sided binomial p | Spearman chosen vs best | auto bps / block | static 2.5 bps / block | hindsight oracle bps / block |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 0.319 | 0.003 | 0.149 | 25.2 | 21.7 | 43.0 |
+| 10 | 0.297 | 0.032 | 0.203 | 11.4 | 10.2 | 21.9 |
+| 20 | 0.284 | 0.089 | 0.131 | 0.2 | 0.5 | 7.8 |
+
+- The formation choice carries a little information (a few points above chance, rank correlation 0.13-0.20) and
+  changes level about every other block. Most of the oracle's extra return is out of reach of 252 formation bars.
+- The Dec 2 "static 2.5 beats auto" reading was a winner's-curse pick from the same seeds; on fresh seeds the
+  two are level at 10 bps, and auto is the safer default when the cost level is unknown.
+
+### What the tests check
+
+`test_dec04_protocol.py`: frozen design, fresh seeds, the 12 cells, dev observations. `test_dec04_claims.py`: one
+cell reproduces, verdicts recompute, the location of the harm rows, auto's band moving with cost.
+`test_dec04_posthoc.py`: the replication table, one seed's block choices reproduce, the choice-skill bounds.
+`test_auto_z_enter.py`: the default still resolves to auto and follows the committed verdict.
+`test_dec04_readme_numbers.py`: every number in this section.
+
+### Weaknesses
+
+- 20 seeds per row: a true 0.1 Sharpe gap between two entry levels is below what this design can detect.
+- The match-rate chance level of 0.25 ignores how often each level is chosen and is best (about 0.26 with the
+  observed frequencies). Static books carry positions across blocks, so per-block oracle returns are approximate.
+- Stable synthetic pairs, OLS only, one grid. `universe_formation_backtest` (re-screen) still trades a fixed 2.0.
+  Half-life 5 pairs still pay for auto against fixed 2.0 (two slices now, neither significant).
+
 ## Dec 2 slice: a cost-aware entry level per block, and it ships ON (but a static 2.5 would have done better)
 
 The Nov 24 second slice found the half-life 20 row loses money even at the close because its median gross P&L is
@@ -1271,4 +1364,4 @@ data/            make_sample.py + sample_ko_pep.csv (sample, not live)
 
 ## What is still out of scope
 
-Johansen-traded eigenvectors, execution at the open, borrow recall / locate, taxes, a bundled public tape, and any claim that a backtest Sharpe survives contact with a broker. Ranking/capping of re-screened discoveries and an OU time-stop on formation/re-screen books landed in the Oct 14 slice; joint `q_alpha` tuning, a flat borrow fee and regularised nested selection landed on Oct 20; planted cointegration breaks and an adverse-z stop-loss landed on Oct 29; a CUSUM halt and an Engle-Granger formation gate landed on Nov 3; a half-life-calibrated gate level (`gate_quantile`, off) landed on Nov 8; a per-block cost-aware entry level (`z_enter="auto"`, ON for the OLS book) landed on Dec 2.
+Johansen-traded eigenvectors, execution at the open, borrow recall / locate, taxes, a bundled public tape, and any claim that a backtest Sharpe survives contact with a broker. Ranking/capping of re-screened discoveries and an OU time-stop on formation/re-screen books landed in the Oct 14 slice; joint `q_alpha` tuning, a flat borrow fee and regularised nested selection landed on Oct 20; planted cointegration breaks and an adverse-z stop-loss landed on Oct 29; a CUSUM halt and an Engle-Granger formation gate landed on Nov 3; a half-life-calibrated gate level (`gate_quantile`, off) landed on Nov 8; a per-block cost-aware entry level (`z_enter="auto"`, ON for the OLS book) landed on Dec 2 and survived a static-2.5 challenge on Dec 4.

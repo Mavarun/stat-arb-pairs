@@ -36,3 +36,16 @@ def test_sweep_is_worst_for_auto_at_the_frozen_cost():
     # the 10 bps sweep row is the primary half-life 3 row of the decision run
     p = E.decide(DF)["primary"].set_index("half_life")
     assert abs(s.loc[10.0, "auto"] - p.loc[3.0, "auto"]) < 1e-12
+
+
+DL = pd.read_csv(ROOT / "results" / "dec06_delay.csv")
+
+
+def test_delay_reading():
+    d = DL.set_index("half_life")
+    # the delay-0 column is the decision run's fixed 2.0 primary row
+    p = E.decide(DF)["primary"].set_index("half_life")
+    for hl in E.HALF_LIVES:
+        assert abs(d.loc[hl, "z2.0_d0"] - p.loc[hl, "z2.0"]) < 1e-12
+    assert d.loc[3.0, "delay_cost_median"] < -0.5 and d.loc[3.0, "z2.0_d1"] < d.loc[3.0, "z2.0_d0"] / 2
+    assert [(int(d.loc[h, "wins_d1"]), int(d.loc[h, "losses_d1"])) for h in E.HALF_LIVES] == [(12, 8), (10, 10), (8, 7)]

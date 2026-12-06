@@ -756,6 +756,10 @@ fixed 2.0's 50.5 at 5 bps, and 25 times at 20 bps. A finer cost sweep at half-li
   reading would be fitting it, so the default does not change.
 - At half-life 8 the book is flat for the whole sample on 5 of 20 seeds under both arms. In this design the screen
   is the bottleneck, not the entry level.
+- One close late (`exec_delay=1`, added in this slice; 10 bps, same seeds; `results/dec06_delay.csv`): the delay
+  costs fixed 2.0 more than anything the entry level moves. At half-life 3 the median Sharpe falls 1.498 -> 0.696
+  (median paired change -0.725). Under the delay, auto vs fixed 2.0 is 12 / 8 at half-life 3 (0.758 vs 0.696),
+  10 / 10 at 5 and 8 / 7 at 8, so there is no clear edge either way.
 
 ### What the tests check
 
@@ -763,7 +767,7 @@ fixed 2.0's 50.5 at 5 bps, and 25 times at 20 bps. A finer cost sweep at half-li
 causality, bad values, the default tied to this verdict, and `exec_delay` (0 is the old book, 1 shifts trading,
 causal, validated). `test_dec06_protocol.py`: frozen design, fresh seeds, a dev
 cell reproduces. `test_dec06_claims.py`: one cell reproduces, verdicts recompute, the cost-row pattern, the band
-moving with cost. `test_dec06_posthoc.py`: band table and cost sweep. `test_dec06_readme_numbers.py`: every number in
+moving with cost. `test_dec06_posthoc.py`: band table, cost sweep and the one-close-late reading. `test_dec06_readme_numbers.py`: every number in
 this section.
 
 ### Assumptions and limits

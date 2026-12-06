@@ -47,3 +47,12 @@ def test_prose_numbers():
     assert f"flat for the whole sample on {int(BAND.loc[(8.0, 10.0), 'flat_runs'])} of 20 seeds" in s
     c = D["cost"]
     assert f"significantly better in {int(((c.wins > c.losses) & (c.holm_p < 0.05)).sum())} of 6 cost rows" in s
+
+
+def test_delay_numbers():
+    d = pd.read_csv(ROOT / "results" / "dec06_delay.csv").set_index("half_life")
+    s = " ".join(SEC.split())
+    assert f"falls {d.loc[3.0, 'z2.0_d0']:.3f} -> {d.loc[3.0, 'z2.0_d1']:.3f}" in s
+    assert f"(median paired change {d.loc[3.0, 'delay_cost_median']:.3f})" in s
+    assert (f"12 / 8 at half-life 3 ({d.loc[3.0, 'auto_d1']:.3f} vs {d.loc[3.0, 'z2.0_d1']:.3f}), 10 / 10 at 5 and "
+            f"8 / 7 at 8") in s

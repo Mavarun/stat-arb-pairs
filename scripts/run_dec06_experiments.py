@@ -180,6 +180,34 @@ def cost_sweep(seeds=SEEDS, processes: int = 6) -> pd.DataFrame:
     return pd.DataFrame(out)
 
 
+def _one_delayed(args) -> list[dict]:
+    hl, s = args
+    frame, _ = make_planted_universe(N_NOISE, N_PLANTED, N, half_life=hl, seed=s)
+    out = []
+    for d in (0, 1):
+        for arm, ze in ARMS.items():
+            r = universe_formation_backtest(frame, rule="bh", z_enter=ze, z_enter_grid=GRID, exec_delay=d,
+                                            spread_bps=BASE_BPS / 2, slippage_bps=BASE_BPS / 2)
+            out.append({"half_life": hl, "delay": d, "seed": s, "arm": arm, "sharpe": r.sharpe})
+    return out
+
+
+def delay_reading(seeds=SEEDS, processes: int = 6) -> pd.DataFrame:
+    """Post-hoc (decides nothing): one close late at 10 bps, auto vs fixed 2.0, and what the delay costs fixed 2.0."""
+    with Pool(processes) as pool:
+        parts = pool.map(_one_delayed, [(hl, s) for hl in HALF_LIVES for s in seeds])
+    df = pd.DataFrame([r for p in parts for r in p])
+    out = []
+    for hl, g in df.groupby("half_life"):
+        piv = g.pivot_table(index="seed", columns=["delay", "arm"], values="sharpe")
+        d = piv[(1, "auto")] - piv[(1, "z2.0")]
+        lag = piv[(1, "z2.0")] - piv[(0, "z2.0")]
+        out.append({"half_life": hl, "z2.0_d0": piv[(0, "z2.0")].median(), "z2.0_d1": piv[(1, "z2.0")].median(),
+                    "auto_d1": piv[(1, "auto")].median(), "wins_d1": int((d > 1e-12).sum()),
+                    "losses_d1": int((d < -1e-12).sum()), "delay_cost_median": lag.median()})
+    return pd.DataFrame(out)
+
+
 def posthoc() -> None:
     df = pd.read_csv(RESULTS / "dec06_universe_auto_z.csv")
     bt = band_table(df)
@@ -188,6 +216,9 @@ def posthoc() -> None:
     sw.to_csv(RESULTS / "dec06_cost_sweep.csv", index=False)
     print(bt.round(3).to_string(index=False))
     print(sw.round(3).to_string(index=False))
+    dl = delay_reading()
+    dl.to_csv(RESULTS / "dec06_delay.csv", index=False)
+    print(dl.round(3).to_string(index=False))
 
 
 if __name__ == "__main__" and "--posthoc" in sys.argv:

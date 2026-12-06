@@ -127,7 +127,7 @@ def universe_formation_backtest(
     hedge: str = "ols",
     formation: int = FORMATION,
     trading: int = TRADING,
-    z_enter: float | str = Z_ENTER,
+    z_enter: float | str = Z_ENTER,  # Dec 6: auto failed H1, default stays fixed
     z_exit: float = Z_EXIT,
     spread_bps: float = SPREAD_BPS,
     slippage_bps: float = SLIPPAGE_BPS,
@@ -160,7 +160,9 @@ def universe_formation_backtest(
     ``z_enter="auto"`` (OLS hedge only; Dec 6) picks each selected pair's entry level for each
     block from ``z_enter_grid`` with ``formation.choose_z_enter`` on that pair's formation bars,
     net of the same costs, as the single-pair book has done since Dec 2. The default stays the
-    fixed ``Z_ENTER`` until a pre-registered test says otherwise.
+    fixed ``Z_ENTER``: the Dec 6 pre-registered test (seeds 2300-2319) failed H1 (auto behind on
+    median in all 3 primary rows at 10 bps, none significant) while passing H2 (no harm; the 5 and
+    20 bps rows go auto's way), so ``"auto"`` is an explicit opt-in here.
     """
     auto_enter = isinstance(z_enter, str)
     if auto_enter and (z_enter != "auto" or hedge != "ols"):

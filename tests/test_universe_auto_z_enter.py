@@ -53,3 +53,21 @@ def test_bad_values(frame):
         universe_formation_backtest(frame, z_enter="best")
     with pytest.raises(ValueError):
         universe_formation_backtest(frame, z_enter="auto", z_enter_grid=())
+
+
+def test_default_tied_to_dec06_verdict():
+    import importlib.util
+    import inspect
+    from pathlib import Path
+
+    import pandas as pd
+
+    from statarb.params import Z_ENTER
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("e1206d", root / "scripts" / "run_dec06_experiments.py")
+    E = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(E)
+    d = E.decide(pd.read_csv(root / "results" / "dec06_universe_auto_z.csv"))
+    default = inspect.signature(universe_formation_backtest).parameters["z_enter"].default
+    assert d["ship_on"] is False and default == Z_ENTER == 2.0

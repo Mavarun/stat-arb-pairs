@@ -1,6 +1,7 @@
 """Dec 6: does the cost-aware per-block entry level (``z_enter="auto"``) pay in the universe re-screen book?
 
-Synthetic, seeded, offline. Run: ``python scripts/run_dec06_experiments.py`` (~4 min on 6 processes).
+Synthetic, seeded, offline. Run: ``python scripts/run_dec06_experiments.py`` (~4 min on 6 processes); post-hoc readings:
+``python scripts/run_dec06_experiments.py --posthoc`` (~2 min).
 
 Why: the Dec 2 and Dec 4 weaknesses both say ``universe_formation_backtest`` (per-window re-screen)
 still trades a fixed 2.0 while the single-pair OLS book picks its entry level per block since Dec 2.
@@ -143,5 +144,51 @@ def main() -> None:
     print({k: v for k, v in d.items() if k not in ("primary", "cost")})
 
 
-if __name__ == "__main__":
+if __name__ == "__main__" and "--posthoc" not in sys.argv:
     main()
+
+
+# ---------------------------------------------------------------------------
+# post-hoc readings (decide nothing; written after the verdicts)
+
+SWEEP_BPS = (5.0, 7.5, 10.0, 12.5, 15.0, 20.0)
+SWEEP_HALF_LIFE = 3.0
+
+
+def band_table(df: pd.DataFrame) -> pd.DataFrame:
+    """Per (half-life, cost): auto's median chosen level, and median trades / cost paid under each arm."""
+    g = df.groupby(["half_life", "cost_bps", "arm"])[["mean_z_enter", "trades", "cost"]].median().unstack("arm")
+    g.columns = [f"{a}_{b}" for a, b in g.columns]
+    flat = df[df.arm == "z2.0"].groupby(["half_life", "cost_bps"]).sharpe.apply(lambda s: int((s == 0).sum()))
+    return g.drop(columns=["mean_z_enter_z2.0"]).assign(flat_runs=flat).reset_index()
+
+
+def cost_sweep(seeds=SEEDS, processes: int = 6) -> pd.DataFrame:
+    """Half-life 3 only: paired auto - z2.0 across a finer cost grid (where does fixed 2.0 sit best?)."""
+    jobs = [("sweep", SWEEP_HALF_LIFE, c, s) for c in SWEEP_BPS for s in seeds]
+    with Pool(processes) as pool:
+        parts = pool.map(_one, jobs)
+    df = pd.DataFrame([r for p in parts for r in p])
+    out = []
+    for c, g in df.groupby("cost_bps"):
+        piv = g.pivot(index="seed", columns="arm", values="sharpe")
+        d = piv["auto"] - piv["z2.0"]
+        lv = g[g.arm == "auto"].mean_z_enter.median()
+        out.append({"cost_bps": c, "z2.0": piv["z2.0"].median(), "auto": piv["auto"].median(),
+                    "median_diff": d.median(), "wins": int((d > 1e-12).sum()), "losses": int((d < -1e-12).sum()),
+                    "auto_level": lv})
+    return pd.DataFrame(out)
+
+
+def posthoc() -> None:
+    df = pd.read_csv(RESULTS / "dec06_universe_auto_z.csv")
+    bt = band_table(df)
+    sw = cost_sweep()
+    bt.to_csv(RESULTS / "dec06_band.csv", index=False)
+    sw.to_csv(RESULTS / "dec06_cost_sweep.csv", index=False)
+    print(bt.round(3).to_string(index=False))
+    print(sw.round(3).to_string(index=False))
+
+
+if __name__ == "__main__" and "--posthoc" in sys.argv:
+    posthoc()

@@ -30,7 +30,7 @@ These are textbook starting points, frozen before looking at KO/PEP:
 
 | Name | Default | Role |
 | --- | --- | --- |
-| `Z_ENTER` | 2.0 | Open when \\|z\\| exceeds this (the OLS formation book picks it per block from 1.5-3.0 since Dec 2; a static 2.5 failed on fresh seeds on Dec 4; see those slices) |
+| `Z_ENTER` | 2.0 | Open when \\|z\\| exceeds this (the OLS formation book picks it per block from 1.5-3.0 since Dec 2; a static 2.5 failed on fresh seeds on Dec 4; the universe re-screen book keeps 2.0 after `auto` failed there on Dec 6; see those slices) |
 | `Z_EXIT` | 0.5 | Flatten when \\|z\\| mean-reverts through this |
 | `Z_WINDOW` | 60 | Rolling z window (only if `z_mode='rolling'`) |
 | `SPREAD_BPS` | 5 | Bid-ask, per leg, on \\|\u0394position\\| |
@@ -688,6 +688,97 @@ Reading:
 - The gate is still a 252-bar test; a longer look-back for the test only (more power on slow spreads, slower
   to see a break) was not tried.
 - The Kalman hedge and the CUSUM halt were not re-run at slower half-lives.
+
+## Dec 6 slice: the per-block entry level in the universe re-screen book is behind fixed 2.0 at 10 bps, so it ships OFF there
+
+The Dec 2 and Dec 4 weaknesses both say `universe_formation_backtest` (screen the universe in every formation
+window, trade the discoveries) still trades a fixed 2.0, while the single-pair OLS book has picked its entry level
+per block since Dec 2. This slice adds `z_enter="auto"` to the universe book: each selected pair picks its level for
+each block from {1.5, 2.0, 2.5, 3.0} with `choose_z_enter` on its own formation bars, net of the same costs. It
+then tests that against fixed 2.0 under a protocol pushed before the first evaluation run.
+
+Book: BH screen, OLS hedge, equal weight over all discoveries, 252-bar formation, 63-bar blocks, flat at block end,
+on `make_planted_universe` (8 random-walk noise assets plus 2 planted pairs, N 1260). Fresh seeds 2300-2319.
+Primary rows: half-lives 3 / 5 / 8 at 10 bps per leg. Cost rows: the same half-lives at 5 and 20 bps.
+Half-lives 10 and 20 were dropped before the run because the BH screen over 66 candidate pairs finds nothing on
+5 of 6 dev runs there, which would leave nothing to test.
+`python scripts/run_dec06_experiments.py` (~4 min on 6 processes); `results/dec06_universe_auto_z.csv`.
+
+Rules fixed before the run (the Dec 2 bar scaled to 3 primary rows; Holm within the 3 primary and, separately,
+the 6 cost rows): **H1** auto's median Sharpe is above fixed 2.0 in >= 2 of 3 primary rows and better with Holm
+p < 0.05 in >= 1; **H2** in none of the 9 rows is auto worse with Holm p < 0.05 and a median more than 0.10 below.
+Ships ON (the universe default becomes auto) only if both pass. Expectation (dev seeds 4-6): H1 fails, H2 passes.
+**H1 fails and H2 passes, so it ships OFF. The universe book keeps fixed 2.0, and `z_enter="auto"` is an explicit
+opt-in there.** The expectation held.
+
+### Primary rows (10 bps per leg; median Sharpe; auto better / worse than fixed 2.0)
+
+| half-life | fixed 2.0 | auto | auto better / worse | Holm p |
+| ---: | ---: | ---: | ---: | ---: |
+| 3 | 1.498 | 1.413 | 8 / 12 | 1.000 |
+| 5 | 0.404 | 0.388 | 9 / 11 | 1.000 |
+| 8 | 0.000 | 0.000 | 6 / 8 | 1.000 |
+
+### Cost rows
+
+| half-life | bps per leg | fixed 2.0 | auto | auto better / worse | Holm p |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 | 5 | 2.610 | 2.980 | 17 / 3 | 0.013 |
+| 3 | 20 | -0.299 | 0.078 | 18 / 2 | 0.002 |
+| 5 | 5 | 0.841 | 0.914 | 11 / 9 | 1.000 |
+| 5 | 20 | -0.411 | -0.195 | 16 / 4 | 0.047 |
+| 8 | 5 | 0.084 | 0.058 | 6 / 8 | 1.000 |
+| 8 | 20 | -0.302 | -0.144 | 12 / 2 | 0.047 |
+
+- **H1 fails:** auto is not ahead on median in any primary row, and no Holm p is below 1.0.
+- **H2 passes:** no row is significantly and materially worse. Auto is significantly better in 4 of 6 cost rows,
+  including every 20 bps row.
+
+### Post-hoc readings (decide nothing; written after the verdicts)
+
+`python scripts/run_dec06_experiments.py --posthoc` (~2 min); `results/dec06_band.csv`, `results/dec06_cost_sweep.csv`.
+At half-life 3, auto's median band is 1.63 at 5 bps, 1.95 at 10 bps and 2.51 at 20 bps. It trades 85 times against
+fixed 2.0's 50.5 at 5 bps, and 25 times at 20 bps. A finer cost sweep at half-life 3 on the same seeds:
+
+| bps per leg | fixed 2.0 | auto | median paired diff | auto better / worse | auto median band |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 2.610 | 2.980 | +0.265 | 17 / 3 | 1.63 |
+| 7.5 | 2.008 | 2.079 | +0.022 | 13 / 7 | 1.75 |
+| 10 | 1.498 | 1.413 | -0.021 | 8 / 12 | 1.95 |
+| 12.5 | 0.998 | 1.073 | +0.112 | 14 / 6 | 2.11 |
+| 15 | 0.529 | 0.591 | +0.163 | 15 / 5 | 2.27 |
+| 20 | -0.299 | 0.078 | +0.432 | 18 / 2 | 2.51 |
+
+- The frozen 10 bps is the one cost in the sweep where fixed 2.0 already sits at the formation choice (median band
+  1.95). There auto can only add choice noise, which is what it does. Away from 10 bps, auto is ahead at every cost.
+- So, as on Dec 4, auto is a cost hedge: it pays when the true cost is unknown or far from 10 bps. The decision
+  rule tested a single cost, and at that cost there is nothing to hedge. Choosing the decision cost after this
+  reading would be fitting it, so the default does not change.
+- At half-life 8 the book is flat for the whole sample on 5 of 20 seeds under both arms. In this design the screen
+  is the bottleneck, not the entry level.
+
+### What the tests check
+
+`test_universe_auto_z_enter.py`: default unchanged, one-level grid equals the fixed book, levels from the grid,
+causality, bad values, the default tied to this verdict. `test_dec06_protocol.py`: frozen design, fresh seeds, a dev
+cell reproduces. `test_dec06_claims.py`: one cell reproduces, verdicts recompute, the cost-row pattern, the band
+moving with cost. `test_dec06_posthoc.py`: band table and cost sweep. `test_dec06_readme_numbers.py`: every number in
+this section.
+
+### Assumptions and limits
+
+- Synthetic planted universes (8 noise assets, 2 planted pairs with one shared half-life), OLS hedge, BH screen,
+  equal weight, no execution delay in the universe book. Costs are explicit (spread + slippage per leg) and every
+  Sharpe is out of sample (formation-only choices, trading-block returns).
+- 20 seeds per row, so a true 0.1 Sharpe gap is below what this design can detect.
+
+### Weaknesses
+
+- The decision uses one cost level. That level happens to be where fixed 2.0 is well tuned, so the test cannot
+  reward a cost hedge. A protocol that draws the cost per seed from a range would test what auto is for.
+- Slow planted pairs are rarely discovered on 252 formation bars, so half-lives above about 8 are untested in the
+  universe book.
+- `universe_formation_backtest` still has no execution delay and no carry across blocks, unlike the single-pair book.
 
 ## Dec 4 slice: a static 2.5 entry level does not beat the shipped auto on fresh seeds, so it ships OFF
 
@@ -1364,4 +1455,4 @@ data/            make_sample.py + sample_ko_pep.csv (sample, not live)
 
 ## What is still out of scope
 
-Johansen-traded eigenvectors, execution at the open, borrow recall / locate, taxes, a bundled public tape, and any claim that a backtest Sharpe survives contact with a broker. Ranking/capping of re-screened discoveries and an OU time-stop on formation/re-screen books landed in the Oct 14 slice; joint `q_alpha` tuning, a flat borrow fee and regularised nested selection landed on Oct 20; planted cointegration breaks and an adverse-z stop-loss landed on Oct 29; a CUSUM halt and an Engle-Granger formation gate landed on Nov 3; a half-life-calibrated gate level (`gate_quantile`, off) landed on Nov 8; a per-block cost-aware entry level (`z_enter="auto"`, ON for the OLS book) landed on Dec 2 and survived a static-2.5 challenge on Dec 4.
+Johansen-traded eigenvectors, execution at the open, borrow recall / locate, taxes, a bundled public tape, and any claim that a backtest Sharpe survives contact with a broker. Ranking/capping of re-screened discoveries and an OU time-stop on formation/re-screen books landed in the Oct 14 slice; joint `q_alpha` tuning, a flat borrow fee and regularised nested selection landed on Oct 20; planted cointegration breaks and an adverse-z stop-loss landed on Oct 29; a CUSUM halt and an Engle-Granger formation gate landed on Nov 3; a half-life-calibrated gate level (`gate_quantile`, off) landed on Nov 8; a per-block cost-aware entry level (`z_enter="auto"`, ON for the OLS book) landed on Dec 2 and survived a static-2.5 challenge on Dec 4; the same choice is opt-in for the universe re-screen book since Dec 6 (it failed its 10 bps test there).

@@ -90,6 +90,7 @@ def _pair_block_returns(
     use_time_stop: bool = False,
     time_stop_multiple: float = 3.0,
     borrow_bps: float = 0.0,
+    exec_delay: int = 0,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, int, np.ndarray]:
     """One trading-block PnL for a single screened pair (formation already known).
 
@@ -112,6 +113,10 @@ def _pair_block_returns(
     pos = mean_reversion_positions(
         pd.Series(z), z_enter=z_enter, z_exit=z_exit, max_hold=max_hold
     ).to_numpy(dtype=float, copy=True)
+    d = min(int(exec_delay), len(pos))
+    if d:
+        # the book decided at close t is held from close t + d (the block still starts and ends flat)
+        pos = np.concatenate([np.zeros(d), pos[: len(pos) - d]])
     pos[-1] = 0.0
     g, c, rh = _block_pnl(yt, xt, pos, beta, rate, n_legs)
     bw = _borrow_cost(yt, xt, pos, beta, borrow_bps)
@@ -136,6 +141,7 @@ def universe_formation_backtest(
     q_alpha: float = Q_ALPHA,
     alpha: float = 0.05,
     z_enter_grid: tuple[float, ...] = AUTO_Z_ENTER_GRID,
+    exec_delay: int = 0,
     maxlag: int | None = 1,
     rank_by: str = "eg_p",
     max_pairs: int | None = None,
@@ -163,7 +169,13 @@ def universe_formation_backtest(
     fixed ``Z_ENTER``: the Dec 6 pre-registered test (seeds 2300-2319) failed H1 (auto behind on
     median in all 3 primary rows at 10 bps, none significant) while passing H2 (no harm; the 5 and
     20 bps rows go auto's way), so ``"auto"`` is an explicit opt-in here.
+
+    ``exec_delay`` (Dec 6, default 0) executes each pair's decided book that many closes late inside
+    the block, as ``formation_trading_backtest(exec_delay=)`` does; ``"auto"`` then replays the same
+    delay on formation bars. Blocks still start and end flat (no carry across blocks).
     """
+    if int(exec_delay) != exec_delay or exec_delay < 0:
+        raise ValueError("exec_delay must be a non-negative integer")
     auto_enter = isinstance(z_enter, str)
     if auto_enter and (z_enter != "auto" or hedge != "ols"):
         raise ValueError("z_enter must be a number, or 'auto' with the OLS hedge")
@@ -236,7 +248,7 @@ def universe_formation_backtest(
                 x = clean[x_col].to_numpy()[start : start + formation + trading]
                 z_in = (
                     choose_z_enter(y[:formation], x[:formation], grid=tuple(z_enter_grid), z_exit=z_exit,
-                                   rate=rate, n_legs=n_legs)
+                                   rate=rate, n_legs=n_legs, exec_delay=int(exec_delay))
                     if auto_enter else float(z_enter)
                 )
                 levels.append(z_in)
@@ -254,6 +266,7 @@ def universe_formation_backtest(
                     use_time_stop=use_time_stop,
                     time_stop_multiple=time_stop_multiple,
                     borrow_bps=borrow_bps,
+                    exec_delay=int(exec_delay),
                 )
                 pair_rets.append(r)
                 block_cost += float(c.sum() + bw.sum())

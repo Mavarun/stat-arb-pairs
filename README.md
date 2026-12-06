@@ -760,7 +760,8 @@ fixed 2.0's 50.5 at 5 bps, and 25 times at 20 bps. A finer cost sweep at half-li
 ### What the tests check
 
 `test_universe_auto_z_enter.py`: default unchanged, one-level grid equals the fixed book, levels from the grid,
-causality, bad values, the default tied to this verdict. `test_dec06_protocol.py`: frozen design, fresh seeds, a dev
+causality, bad values, the default tied to this verdict, and `exec_delay` (0 is the old book, 1 shifts trading,
+causal, validated). `test_dec06_protocol.py`: frozen design, fresh seeds, a dev
 cell reproduces. `test_dec06_claims.py`: one cell reproduces, verdicts recompute, the cost-row pattern, the band
 moving with cost. `test_dec06_posthoc.py`: band table and cost sweep. `test_dec06_readme_numbers.py`: every number in
 this section.
@@ -778,7 +779,8 @@ this section.
   reward a cost hedge. A protocol that draws the cost per seed from a range would test what auto is for.
 - Slow planted pairs are rarely discovered on 252 formation bars, so half-lives above about 8 are untested in the
   universe book.
-- `universe_formation_backtest` still has no execution delay and no carry across blocks, unlike the single-pair book.
+- `universe_formation_backtest` gained `exec_delay` in this slice (default 0, not part of the decision), but it still
+  has no carry across blocks, unlike the single-pair book.
 
 ## Dec 4 slice: a static 2.5 entry level does not beat the shipped auto on fresh seeds, so it ships OFF
 

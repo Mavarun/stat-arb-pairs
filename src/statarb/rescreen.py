@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 
 from .backtest import _max_drawdown, _sharpe
-from .formation import FORMATION, TRADING, _block_pnl, _borrow_cost, _window_signal
+from .formation import AUTO_Z_ENTER_GRID, FORMATION, TRADING, _block_pnl, _borrow_cost, _window_signal, choose_z_enter
 from .kalman import Q_ALPHA, Q_BETA
 from .params import BORROW_BPS, N_LEGS, SLIPPAGE_BPS, SPREAD_BPS, Z_ENTER, Z_EXIT
 from .rank import RANK_KEYS, select_top
@@ -127,7 +127,7 @@ def universe_formation_backtest(
     hedge: str = "ols",
     formation: int = FORMATION,
     trading: int = TRADING,
-    z_enter: float = Z_ENTER,
+    z_enter: float | str = Z_ENTER,
     z_exit: float = Z_EXIT,
     spread_bps: float = SPREAD_BPS,
     slippage_bps: float = SLIPPAGE_BPS,
@@ -135,6 +135,7 @@ def universe_formation_backtest(
     q_beta: float = Q_BETA,
     q_alpha: float = Q_ALPHA,
     alpha: float = 0.05,
+    z_enter_grid: tuple[float, ...] = AUTO_Z_ENTER_GRID,
     maxlag: int | None = 1,
     rank_by: str = "eg_p",
     max_pairs: int | None = None,
@@ -155,7 +156,17 @@ def universe_formation_backtest(
 
     ``borrow_bps`` charges the short-leg stock-borrow fee of
     ``formation._borrow_cost`` on every held bar (annualised, default 0).
+
+    ``z_enter="auto"`` (OLS hedge only; Dec 6) picks each selected pair's entry level for each
+    block from ``z_enter_grid`` with ``formation.choose_z_enter`` on that pair's formation bars,
+    net of the same costs, as the single-pair book has done since Dec 2. The default stays the
+    fixed ``Z_ENTER`` until a pre-registered test says otherwise.
     """
+    auto_enter = isinstance(z_enter, str)
+    if auto_enter and (z_enter != "auto" or hedge != "ols"):
+        raise ValueError("z_enter must be a number, or 'auto' with the OLS hedge")
+    if auto_enter and not tuple(z_enter_grid):
+        raise ValueError("z_enter_grid must not be empty")
     if borrow_bps < 0:
         raise ValueError("borrow_bps must be >= 0")
     if rule not in RULES:
@@ -204,12 +215,14 @@ def universe_formation_backtest(
                     "selected": 0,
                     "net_return": 0.0,
                     "trades": 0,
+                    "z_enter_mean": float("nan"),
                 }
             )
         else:
             pair_rets = []
             block_cost = block_rh = block_bw = 0.0
             block_trades = 0
+            levels = []
             for _, row in selected.iterrows():
                 a, b = row["a"], row["b"]
                 # Prefer the ordering with the smaller EG p (a on b vs b on a).
@@ -219,11 +232,17 @@ def universe_formation_backtest(
                     y_col, x_col = b, a
                 y = clean[y_col].to_numpy()[start : start + formation + trading]
                 x = clean[x_col].to_numpy()[start : start + formation + trading]
+                z_in = (
+                    choose_z_enter(y[:formation], x[:formation], grid=tuple(z_enter_grid), z_exit=z_exit,
+                                   rate=rate, n_legs=n_legs)
+                    if auto_enter else float(z_enter)
+                )
+                levels.append(z_in)
                 r, c, rh, n_tr, bw = _pair_block_returns(
                     y,
                     x,
                     hedge=hedge,
-                    z_enter=z_enter,
+                    z_enter=z_in,
                     z_exit=z_exit,
                     rate=rate,
                     n_legs=n_legs,
@@ -255,6 +274,7 @@ def universe_formation_backtest(
                     "selected": n_sel,
                     "net_return": float(np.prod(1.0 + avg) - 1.0),
                     "trades": block_trades,
+                    "z_enter_mean": float(np.mean(levels)),
                 }
             )
         start += trading

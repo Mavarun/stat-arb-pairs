@@ -71,3 +71,25 @@ def test_default_tied_to_dec06_verdict():
     d = E.decide(pd.read_csv(root / "results" / "dec06_universe_auto_z.csv"))
     default = inspect.signature(universe_formation_backtest).parameters["z_enter"].default
     assert d["ship_on"] is False and default == Z_ENTER == 2.0
+
+
+def test_exec_delay_zero_is_the_old_book_and_delay_shifts_trading(frame):
+    a = universe_formation_backtest(frame)
+    b = universe_formation_backtest(frame, exec_delay=0)
+    np.testing.assert_allclose(a.returns.to_numpy(), b.returns.to_numpy())
+    c = universe_formation_backtest(frame, exec_delay=1)
+    assert not np.allclose(a.returns.to_numpy(), c.returns.to_numpy())
+    assert len(c.returns) == len(a.returns)
+
+
+def test_exec_delay_is_causal_and_validated(frame):
+    a = universe_formation_backtest(frame, exec_delay=1, z_enter="auto")
+    g = frame.copy()
+    g.iloc[-20:] = g.iloc[-20:] * np.linspace(1.0, 1.3, 20)[:, None]
+    b = universe_formation_backtest(g, exec_delay=1, z_enter="auto")
+    cut = frame.index[-63]
+    np.testing.assert_allclose(a.returns[a.returns.index < cut].to_numpy(),
+                               b.returns[b.returns.index < cut].to_numpy())
+    for bad in (-1, 1.5):
+        with pytest.raises(ValueError):
+            universe_formation_backtest(frame, exec_delay=bad)

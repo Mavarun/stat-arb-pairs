@@ -142,6 +142,7 @@ def universe_formation_backtest(
     alpha: float = 0.05,
     z_enter_grid: tuple[float, ...] = AUTO_Z_ENTER_GRID,
     exec_delay: int = 0,
+    choice_bps: float | None = None,
     maxlag: int | None = 1,
     rank_by: str = "eg_p",
     max_pairs: int | None = None,
@@ -173,7 +174,14 @@ def universe_formation_backtest(
     ``exec_delay`` (Dec 6, default 0) executes each pair's decided book that many closes late inside
     the block, as ``formation_trading_backtest(exec_delay=)`` does; ``"auto"`` then replays the same
     delay on formation bars. Blocks still start and end flat (no carry across blocks).
+
+    ``choice_bps`` (Dec 14, default None) is the per-leg cost in bps that ``"auto"`` assumes when it
+    picks each level on formation bars; None means the traded cost (``spread_bps + slippage_bps``).
+    The trading book always pays the traded cost, so a value other than the traded cost models an
+    entry level chosen under a misestimated cost. Ignored for a fixed ``z_enter``.
     """
+    if choice_bps is not None and (not np.isfinite(choice_bps) or choice_bps < 0):
+        raise ValueError("choice_bps must be None or a finite number >= 0")
     if int(exec_delay) != exec_delay or exec_delay < 0:
         raise ValueError("exec_delay must be a non-negative integer")
     auto_enter = isinstance(z_enter, str)
@@ -198,6 +206,7 @@ def universe_formation_backtest(
         raise ValueError("Need at least two price columns.")
 
     rate = (float(spread_bps) + float(slippage_bps)) / 1e4
+    choice_rate = rate if choice_bps is None else float(choice_bps) / 1e4
     n = len(clean)
     rets = pd.Series(np.nan, index=clean.index, name="ret")
     cost_total = rehedge_total = borrow_total = 0.0
@@ -248,7 +257,7 @@ def universe_formation_backtest(
                 x = clean[x_col].to_numpy()[start : start + formation + trading]
                 z_in = (
                     choose_z_enter(y[:formation], x[:formation], grid=tuple(z_enter_grid), z_exit=z_exit,
-                                   rate=rate, n_legs=n_legs, exec_delay=int(exec_delay))
+                                   rate=choice_rate, n_legs=n_legs, exec_delay=int(exec_delay))
                     if auto_enter else float(z_enter)
                 )
                 levels.append(z_in)

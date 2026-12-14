@@ -93,3 +93,20 @@ def test_exec_delay_is_causal_and_validated(frame):
     for bad in (-1, 1.5):
         with pytest.raises(ValueError):
             universe_formation_backtest(frame, exec_delay=bad)
+
+
+def test_default_tied_to_dec14_verdict():
+    import importlib.util
+    import inspect
+    from pathlib import Path
+
+    import pandas as pd
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("e1214d", root / "scripts" / "run_dec14_experiments.py")
+    E = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(E)
+    d = E.decide(pd.read_csv(root / "results" / "dec14_random_cost.csv"))
+    default = inspect.signature(universe_formation_backtest).parameters["z_enter"].default
+    assert d["ship_on"] is False and not d["H1"] and d["H2"] and default == 2.0
+    assert inspect.signature(universe_formation_backtest).parameters["choice_bps"].default is None

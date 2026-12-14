@@ -132,7 +132,7 @@ def universe_formation_backtest(
     hedge: str = "ols",
     formation: int = FORMATION,
     trading: int = TRADING,
-    z_enter: float | str = Z_ENTER,  # Dec 6: auto failed H1, default stays fixed
+    z_enter: float | str = Z_ENTER,  # Dec 6 and Dec 14: auto failed H1 both times, default stays fixed
     z_exit: float = Z_EXIT,
     spread_bps: float = SPREAD_BPS,
     slippage_bps: float = SLIPPAGE_BPS,
@@ -169,7 +169,10 @@ def universe_formation_backtest(
     net of the same costs, as the single-pair book has done since Dec 2. The default stays the
     fixed ``Z_ENTER``: the Dec 6 pre-registered test (seeds 2300-2319) failed H1 (auto behind on
     median in all 3 primary rows at 10 bps, none significant) while passing H2 (no harm; the 5 and
-    20 bps rows go auto's way), so ``"auto"`` is an explicit opt-in here.
+    20 bps rows go auto's way), so ``"auto"`` is an explicit opt-in here. Dec 14 re-tested it with a
+    per-seed cost drawn log-uniform on [5, 20] bps (seeds 2400-2419): auto was ahead on median in 2 of
+    3 rows but no Holm p fell below 0.05 (half-life 3: 15 / 5, Holm 0.124), so H1 failed again (H2
+    passed) and the default is still fixed.
 
     ``exec_delay`` (Dec 6, default 0) executes each pair's decided book that many closes late inside
     the block, as ``formation_trading_backtest(exec_delay=)`` does; ``"auto"`` then replays the same

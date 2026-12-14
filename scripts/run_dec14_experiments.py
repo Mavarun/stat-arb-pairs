@@ -148,3 +148,63 @@ if __name__ == "__main__" and "--dev" in sys.argv:
     print({s: round(draw_cost(s), 2) for s in DEV_SEEDS}, dev_observations(dv))
 elif __name__ == "__main__" and "--posthoc" not in sys.argv:
     main()
+
+
+# ---------------------------------------------------------------------------
+# post-hoc readings (decide nothing; written after the verdicts)
+
+BUCKETS = ((5.0, 8.0, "5-8"), (8.0, 12.5, "8-12.5"), (12.5, 20.0, "12.5-20"))
+POWER_N = (20, 30, 40, 60, 80)
+
+
+def bucket_table(df: pd.DataFrame) -> pd.DataFrame:
+    """Per half-life and drawn-cost bucket: auto - z2.0 wins / losses / median diff and auto's median level."""
+    out = []
+    for hl in sorted(df.half_life.unique()):
+        g = df[df.half_life == hl]
+        piv = g.pivot(index="seed", columns="arm", values="sharpe")
+        cost = g.groupby("seed").cost_bps.first()
+        lv = g[g.arm == "auto"].set_index("seed").mean_z_enter
+        for lo, hi, name in BUCKETS:
+            idx = cost[(cost >= lo) & (cost < hi)].index
+            d = piv.loc[idx, "auto"] - piv.loc[idx, "z2.0"]
+            out.append({"half_life": hl, "bucket": name, "n": len(idx), "wins": int((d > 1e-12).sum()),
+                        "losses": int((d < -1e-12).sum()), "median_diff": float(d.median()),
+                        "auto_level": float(lv.loc[idx].median())})
+    return pd.DataFrame(out)
+
+
+def misestimate_table(df: pd.DataFrame) -> pd.DataFrame:
+    """auto@10 (level picked at an assumed 10 bps, pays the drawn cost) against z2.0 and against auto."""
+    rows = []
+    for a, b in (("z2.0", "auto@10"), ("auto@10", "auto")):
+        t = table(df, a, b)
+        t.insert(0, "comparison", f"{b} vs {a}")
+        rows.append(t.rename(columns={a: "median_a", b: "median_b"}))
+    return pd.concat(rows, ignore_index=True)
+
+
+def power_table(win_rate: float = 0.75, n_rows: int = 3) -> pd.DataFrame:
+    """Chance a row with a true win rate ``win_rate`` gets a Holm p < 0.05 (Bonferroni bound over ``n_rows``)."""
+    from scipy.stats import binom, binomtest
+
+    out = []
+    for n in POWER_N:
+        # the decision's two-sided sign test, on the winning side; ties ignored
+        k_min = next(k for k in range((n + 1) // 2, n + 1) if binomtest(k, n, 0.5).pvalue * n_rows < 0.05)
+        out.append({"n_seeds": n, "wins_needed": k_min, "power": float(binom.sf(k_min - 1, n, win_rate))})
+    return pd.DataFrame(out)
+
+
+def posthoc() -> None:
+    df = pd.read_csv(RESULTS / "dec14_random_cost.csv")
+    b, m, pw = bucket_table(df), misestimate_table(df), power_table()
+    b.to_csv(RESULTS / "dec14_buckets.csv", index=False)
+    m.to_csv(RESULTS / "dec14_misestimate.csv", index=False)
+    pw.to_csv(RESULTS / "dec14_power.csv", index=False)
+    for t in (b, m, pw):
+        print(t.round(3).to_string(index=False))
+
+
+if __name__ == "__main__" and "--posthoc" in sys.argv:
+    posthoc()

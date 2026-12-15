@@ -177,3 +177,66 @@ if __name__ == "__main__" and "--dev" in sys.argv:
     print({s: round(draw_cost(s), 2) for s in DEV_SEEDS}, dev_observations(dv), power_table())
 elif __name__ == "__main__" and "--posthoc" not in sys.argv:
     main()
+
+
+# ---------------------------------------------------------------------------
+# post-hoc readings (decide nothing; written after the verdicts)
+
+BOOT_SEED, N_BOOT = 1515, 2000
+
+
+def bucket_table(df: pd.DataFrame) -> pd.DataFrame:
+    """Dec 14's per-cost-bucket reading on these seeds: wins / losses, median diff and auto's median level."""
+    import run_dec14_experiments as D14
+
+    return D14.bucket_table(df)
+
+
+def misestimate_table(df: pd.DataFrame) -> pd.DataFrame:
+    """auto@10 (level picked at an assumed 10 bps, pays the drawn cost) against z2.0 and against auto."""
+    rows = []
+    for a, b in (("z2.0", "auto@10"), ("auto@10", "auto")):
+        t = table(df, a, b)
+        t.insert(0, "comparison", f"{b} vs {a}")
+        rows.append(t.rename(columns={a: "median_a", b: "median_b"}))
+    return pd.concat(rows, ignore_index=True)
+
+
+def effect_table(df: pd.DataFrame) -> pd.DataFrame:
+    """Per row: observed win rate, median paired Sharpe difference with a seeded bootstrap 95% CI, trades and cost."""
+    rng = np.random.default_rng(BOOT_SEED)
+    out = []
+    for hl, g in df.groupby("half_life"):
+        piv = g.pivot(index="seed", columns="arm", values="sharpe")
+        d = (piv["auto"] - piv["z2.0"]).to_numpy()
+        boots = np.median(rng.choice(d, size=(N_BOOT, d.size), replace=True), axis=1)
+        tr = g.pivot(index="seed", columns="arm", values="trades")
+        co = g.pivot(index="seed", columns="arm", values="cost")
+        out.append({"half_life": hl, "win_rate": float((d > 1e-12).sum() / max((np.abs(d) > 1e-12).sum(), 1)),
+                    "median_diff": float(np.median(d)), "ci_lo": float(np.quantile(boots, 0.025)),
+                    "ci_hi": float(np.quantile(boots, 0.975)),
+                    "trades_auto": float(tr["auto"].median()), "trades_z2": float(tr["z2.0"].median()),
+                    "cost_auto": float(co["auto"].median()), "cost_z2": float(co["z2.0"].median())})
+    return pd.DataFrame(out)
+
+
+def pooled_with_dec14(df: pd.DataFrame) -> pd.DataFrame:
+    """Dec 14 + Dec 15 on the shared rows (80 seeds at half-lives 3 and 5): the sign test on all of them."""
+    d14 = pd.read_csv(RESULTS / "dec14_random_cost.csv")
+    both = pd.concat([d14[d14.half_life.isin(HALF_LIVES)], df], ignore_index=True)
+    return table(both)
+
+
+def posthoc() -> None:
+    df = pd.read_csv(RESULTS / "dec15_powered.csv")
+    b, m, e, p = bucket_table(df), misestimate_table(df), effect_table(df), pooled_with_dec14(df)
+    b.to_csv(RESULTS / "dec15_buckets.csv", index=False)
+    m.to_csv(RESULTS / "dec15_misestimate.csv", index=False)
+    e.to_csv(RESULTS / "dec15_effect.csv", index=False)
+    p.to_csv(RESULTS / "dec15_pooled_dec14.csv", index=False)
+    for t in (b, m, e, p):
+        print(t.round(3).to_string(index=False))
+
+
+if __name__ == "__main__" and "--posthoc" in sys.argv:
+    posthoc()

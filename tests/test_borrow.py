@@ -53,7 +53,12 @@ def test_negative_borrow_rejected():
 
 
 def test_rescreen_borrow_zero_matches_legacy_and_is_monotone():
-    from statarb.rescreen import universe_formation_backtest
+    from functools import partial
+
+    from statarb.params import Z_ENTER
+    from statarb.rescreen import universe_formation_backtest as _ufb
+
+    universe_formation_backtest = partial(_ufb, z_enter=Z_ENTER)  # fixed level, as this test was written
     from statarb.synth import make_planted_universe
 
     frame, _ = make_planted_universe(4, 2, 252 + 63 * 3, half_life=5.0, seed=21)

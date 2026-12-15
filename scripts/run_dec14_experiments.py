@@ -46,7 +46,13 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from statarb.formation import AUTO_Z_ENTER_GRID  # noqa: E402
-from statarb.rescreen import universe_formation_backtest  # noqa: E402
+from functools import partial  # noqa: E402
+
+from statarb.params import Z_ENTER  # noqa: E402
+from statarb.rescreen import universe_formation_backtest as _ufb  # noqa: E402
+
+# Pinned to the fixed entry level this slice ran with (the universe default is 'auto' since Dec 15).
+universe_formation_backtest = partial(_ufb, z_enter=Z_ENTER)
 from statarb.synth import make_planted_universe  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))

@@ -21,7 +21,11 @@ from statarb.params import Z_ENTER
 formation_trading_backtest = partial(_ftb, z_enter=Z_ENTER)
 from statarb.kalman import Q_ALPHA, Q_BETA
 from statarb.nested import nested_kalman_backtest
-from statarb.rescreen import universe_formation_backtest
+
+from statarb.rescreen import universe_formation_backtest as _ufb
+
+# Pinned to the fixed entry level this slice ran with (the universe default is 'auto' since Dec 15).
+universe_formation_backtest = partial(_ufb, z_enter=Z_ENTER)
 from statarb.synth import make_ou_pair, make_planted_universe
 
 N_SEEDS_DRIFT = 12  # same seeds as Oct 14 (500 + s)

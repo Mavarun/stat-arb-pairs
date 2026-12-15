@@ -16,7 +16,11 @@ from statarb.params import Z_ENTER
 # Pinned to the fixed entry level this slice ran with (the OLS default is 'auto' since Dec 2).
 formation_trading_backtest = partial(_ftb, z_enter=Z_ENTER)
 from statarb.nested import compare_fixed_vs_nested
-from statarb.rescreen import universe_formation_backtest
+
+from statarb.rescreen import universe_formation_backtest as _ufb
+
+# Pinned to the fixed entry level this slice ran with (the universe default is 'auto' since Dec 15).
+universe_formation_backtest = partial(_ufb, z_enter=Z_ENTER)
 from statarb.synth import make_ou_pair, make_planted_universe, make_random_walk_universe
 
 N_SEEDS_RANK = 10

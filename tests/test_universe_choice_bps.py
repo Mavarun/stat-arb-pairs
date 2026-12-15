@@ -3,7 +3,13 @@
 import numpy as np
 import pytest
 
-from statarb.rescreen import universe_formation_backtest
+from functools import partial
+
+from statarb.params import Z_ENTER
+from statarb.rescreen import universe_formation_backtest as _ufb
+
+# Pinned to the fixed entry level this slice ran with (the universe default is 'auto' since Dec 15).
+universe_formation_backtest = partial(_ufb, z_enter=Z_ENTER)
 from statarb.synth import make_planted_universe
 
 N = 252 + 63 * 3

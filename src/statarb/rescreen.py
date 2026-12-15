@@ -132,7 +132,7 @@ def universe_formation_backtest(
     hedge: str = "ols",
     formation: int = FORMATION,
     trading: int = TRADING,
-    z_enter: float | str = Z_ENTER,  # Dec 6 and Dec 14: auto failed H1 both times, default stays fixed
+    z_enter: float | str | None = None,  # Dec 15: None = "auto" with the OLS hedge, fixed Z_ENTER otherwise
     z_exit: float = Z_EXIT,
     spread_bps: float = SPREAD_BPS,
     slippage_bps: float = SLIPPAGE_BPS,
@@ -172,7 +172,13 @@ def universe_formation_backtest(
     20 bps rows go auto's way), so ``"auto"`` is an explicit opt-in here. Dec 14 re-tested it with a
     per-seed cost drawn log-uniform on [5, 20] bps (seeds 2400-2419): auto was ahead on median in 2 of
     3 rows but no Holm p fell below 0.05 (half-life 3: 15 / 5, Holm 0.124), so H1 failed again (H2
-    passed) and the default is still fixed.
+    passed) and the default stayed fixed. Dec 15 ran the powered replication Dec 14 named (60 fresh seeds
+    2500-2559, per-seed cost log-uniform on [5, 20] bps, half-lives 3 and 5, sized before it ran): auto beat
+    fixed 2.0 in both rows with Holm p < 0.05 (half-life 3: 42 / 18, Holm 0.005; half-life 5: 39 / 20, Holm
+    0.018), no row was worse, and the pooled median paired total net return was +0.0102, so by its
+    pre-registered rule the default is now ``None``: ``"auto"`` with the OLS hedge and the fixed ``Z_ENTER``
+    with a Kalman hedge (which does not support auto), as ``formation_trading_backtest`` has done since
+    Dec 2. Pass ``z_enter=Z_ENTER`` for the pre-Dec 15 book.
 
     ``exec_delay`` (Dec 6, default 0) executes each pair's decided book that many closes late inside
     the block, as ``formation_trading_backtest(exec_delay=)`` does; ``"auto"`` then replays the same
@@ -187,6 +193,8 @@ def universe_formation_backtest(
         raise ValueError("choice_bps must be None or a finite number >= 0")
     if int(exec_delay) != exec_delay or exec_delay < 0:
         raise ValueError("exec_delay must be a non-negative integer")
+    if z_enter is None:
+        z_enter = "auto" if hedge == "ols" else Z_ENTER
     auto_enter = isinstance(z_enter, str)
     if auto_enter and (z_enter != "auto" or hedge != "ols"):
         raise ValueError("z_enter must be a number, or 'auto' with the OLS hedge")

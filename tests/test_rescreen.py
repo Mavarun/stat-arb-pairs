@@ -6,7 +6,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from statarb.rescreen import compare_rules, universe_formation_backtest
+from functools import partial
+
+from statarb.params import Z_ENTER
+from statarb.rescreen import compare_rules
+from statarb.rescreen import universe_formation_backtest as _ufb
+
+# These tests check the screen and cost mechanics at the fixed entry level (the default is 'auto' since Dec 15).
+universe_formation_backtest = partial(_ufb, z_enter=Z_ENTER)
 from statarb.synth import make_ou_pair, make_planted_universe, make_random_walk_universe
 
 

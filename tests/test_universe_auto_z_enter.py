@@ -15,11 +15,15 @@ def frame():
     return f
 
 
-def test_default_is_still_fixed_2(frame):
+def test_default_is_auto_with_ols_and_fixed_with_kalman_since_dec15(frame):
     a = universe_formation_backtest(frame)
-    b = universe_formation_backtest(frame, z_enter=2.0)
-    assert a.sharpe == b.sharpe and a.trades == b.trades
-    traded = a.windows[a.windows.selected > 0]
+    b = universe_formation_backtest(frame, z_enter="auto")
+    np.testing.assert_allclose(a.returns.to_numpy(), b.returns.to_numpy())
+    assert a.trades == b.trades
+    k = universe_formation_backtest(frame, hedge="kalman")
+    f = universe_formation_backtest(frame, hedge="kalman", z_enter=2.0)
+    np.testing.assert_allclose(k.returns.to_numpy(), f.returns.to_numpy())
+    traded = k.windows[k.windows.selected > 0]
     assert (traded.z_enter_mean == 2.0).all()
 
 
@@ -70,7 +74,7 @@ def test_default_tied_to_dec06_verdict():
     spec.loader.exec_module(E)
     d = E.decide(pd.read_csv(root / "results" / "dec06_universe_auto_z.csv"))
     default = inspect.signature(universe_formation_backtest).parameters["z_enter"].default
-    assert d["ship_on"] is False and default == Z_ENTER == 2.0
+    assert d["ship_on"] is False and Z_ENTER == 2.0 and default is None  # superseded by Dec 15
 
 
 def test_exec_delay_zero_is_the_old_book_and_delay_shifts_trading(frame):
@@ -108,5 +112,22 @@ def test_default_tied_to_dec14_verdict():
     spec.loader.exec_module(E)
     d = E.decide(pd.read_csv(root / "results" / "dec14_random_cost.csv"))
     default = inspect.signature(universe_formation_backtest).parameters["z_enter"].default
-    assert d["ship_on"] is False and not d["H1"] and d["H2"] and default == 2.0
+    assert d["ship_on"] is False and not d["H1"] and d["H2"] and default is None  # superseded by Dec 15
     assert inspect.signature(universe_formation_backtest).parameters["choice_bps"].default is None
+
+
+def test_default_tied_to_dec15_verdict():
+    import importlib.util
+    import inspect
+    from pathlib import Path
+
+    import pandas as pd
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("e1215d", root / "scripts" / "run_dec15_experiments.py")
+    E = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(E)
+    d = E.decide(pd.read_csv(root / "results" / "dec15_powered.csv"))
+    default = inspect.signature(universe_formation_backtest).parameters["z_enter"].default
+    assert d["ship_on"] is True and d["H1"] and d["H2"] and d["H3"]
+    assert default is None  # None resolves to "auto" with the OLS hedge

@@ -30,7 +30,7 @@ These are textbook starting points, frozen before looking at KO/PEP:
 
 | Name | Default | Role |
 | --- | --- | --- |
-| `Z_ENTER` | 2.0 | Open when \\|z\\| exceeds this (the OLS formation book picks it per block from 1.5-3.0 since Dec 2; a static 2.5 failed on fresh seeds on Dec 4; the universe re-screen book keeps 2.0 after `auto` failed there on Dec 6 and again under random costs on Dec 14; see those slices) |
+| `Z_ENTER` | 2.0 | Open when \\|z\\| exceeds this (the OLS formation book picks it per block from 1.5-3.0 since Dec 2; a static 2.5 failed on fresh seeds on Dec 4; the universe re-screen book kept 2.0 after `auto` failed there on Dec 6 and under random costs on Dec 14, and defaults to `auto` with the OLS hedge since a powered 60-seed replication passed on Dec 15; see those slices) |
 | `Z_EXIT` | 0.5 | Flatten when \\|z\\| mean-reverts through this |
 | `Z_WINDOW` | 60 | Rolling z window (only if `z_mode='rolling'`) |
 | `SPREAD_BPS` | 5 | Bid-ask, per leg, on \\|\u0394position\\| |
@@ -689,6 +689,98 @@ Reading:
   to see a break) was not tried.
 - The Kalman hedge and the CUSUM halt were not re-run at slower half-lives.
 
+## Dec 15 slice: a powered 60-seed replication puts the universe book's per-block entry level ahead in both rows, so it ships ON
+
+Dec 6 (one frozen 10 bps) and Dec 14 (per-seed random cost) both failed H1 for `z_enter="auto"` in
+`universe_formation_backtest`, and both times half-life 3 went auto's way. Dec 14's power reading said why: with
+Holm over 3 rows a row needs 16 of 20 wins, which a true 75% win rate reaches less than half the time. Its next step
+was a pre-registered run of about 60 seeds on the rows where the screen finds pairs. This slice is that run, sized
+before it ran with a new module, `statarb.power` (paired two-sided sign-test wins needed, power with ties, seeds for a
+target power; it reproduces Dec 14's hand calculation).
+
+Book: Dec 14's (BH screen, OLS hedge, equal weight over all discoveries, 252-bar formation, 63-bar blocks, flat at
+block end, no execution delay) on `make_planted_universe` (8 noise assets plus 2 planted pairs, N 1260). Each seed
+draws one per-leg cost, log-uniform on [5, 20] bps, from a new stream (`COST_SEED` 1515); the draws on the 60 fresh
+seeds (2500-2559) run from 5.08 to 19.67 bps, median 9.80. Rows: half-lives 3 and 5 only. Half-life 8 is dropped
+because on Dec 14's seeds the screen kept 0.16 pairs per block there (1.79 and 0.72 at half-lives 3 and 5), so that
+row is decided by discovery, not by the entry level. Report-only arm `auto@10` as on Dec 14.
+`python scripts/run_dec15_experiments.py` (~5 min on 6 processes); `results/dec15_powered.csv`. The protocol commit
+(rules, sizing, dev seeds, written expectation) was pushed before the first evaluation run.
+
+Sizing (written before any seed ran): with Holm over 2 rows a row passes with 40 of 60 wins. Power at a true win
+rate of 0.60 / 0.65 / 0.70 / 0.75 is 0.179 / 0.452 / 0.762 / 0.946 (at 20 seeds 0.051 / 0.118 / 0.238 / 0.415).
+
+Rules fixed before the run (Holm over the 2 paired sign tests, ties dropped): **H1** in >= 1 row auto beats fixed
+2.0 on median net Sharpe with Holm p < 0.05; **H2** in no row is auto worse with Holm p < 0.05 and a median more than
+0.10 below; **H3** pooled over both rows, the median paired difference in total net return is >= 0. Ships ON only
+if all three pass. Expectation written before the run: H1 passes at half-life 3, half-life 5 near a coin flip, H2
+and H3 pass, ships ON, with about a one-in-three chance that H1 misses again. **H1, H2 and H3 pass, so it ships ON:
+the universe book now defaults to `z_enter=None`, which is `"auto"` with the OLS hedge and fixed 2.0 with a Kalman
+hedge.** The expectation held on the verdict; half-life 5 also passed, which the expectation did not predict.
+
+### Rows (drawn cost per seed; median net Sharpe; auto better / worse than fixed 2.0)
+
+| half-life | fixed 2.0 | auto | auto better / worse | sign p | Holm p |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 | 1.700 | 1.829 | 42 / 18 | 0.003 | 0.005 |
+| 5 | 0.501 | 0.581 | 39 / 20 | 0.018 | 0.018 |
+
+- **H1 passes** in both rows, **H2 passes** (no row worse), **H3 passes**: the pooled median paired total-net-return
+  difference is +0.0102.
+- Earlier scripts and the screen / borrow / `choice_bps` tests now pin `z_enter=Z_ENTER`, so every committed number
+  from Oct 9 to Dec 14 reproduces unchanged.
+
+### Post-hoc readings (decide nothing; written after the verdicts)
+
+`python scripts/run_dec15_experiments.py --posthoc` (seconds); `results/dec15_buckets.csv`,
+`results/dec15_misestimate.csv`, `results/dec15_effect.csv`, `results/dec15_pooled_dec14.csv`.
+
+| half-life | drawn cost (bps) | seeds | auto better / worse | median paired diff | auto median level |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 3 | 5-8 | 24 | 17 / 7 | +0.114 | 1.67 |
+| 3 | 8-12.5 | 17 | 10 / 7 | +0.026 | 2.05 |
+| 3 | 12.5-20 | 19 | 15 / 4 | +0.263 | 2.36 |
+| 5 | 5-8 | 24 | 13 / 10 | +0.058 | 1.76 |
+| 5 | 8-12.5 | 17 | 12 / 5 | +0.077 | 2.14 |
+| 5 | 12.5-20 | 19 | 14 / 5 | +0.107 | 2.47 |
+
+- Auto is ahead in every cost bucket, and its level rises with the drawn cost. The edge is smallest around 10 bps,
+  where fixed 2.0 is already close to the formation choice (Dec 6's observation).
+- **Knowing the cost is where the edge comes from on these seeds.** `auto@10` (level picked at an assumed 10 bps,
+  pays the drawn cost) is level with fixed 2.0 (Holm p 1.000 in both rows), while auto beats `auto@10` 45 / 12 at
+  half-life 3 (Holm p < 0.001). Dec 14's 20 seeds had not shown this.
+- Effect size: observed win rates 0.700 and 0.661, inside the range the run was sized for. Median paired Sharpe
+  difference +0.108 (seeded bootstrap 95% CI 0.038 to 0.242) at half-life 3 and +0.077 (0.025 to 0.143) at 5.
+- At half-life 3 auto trades more (median 67 vs 50.5) and pays more cost (0.119 vs 0.101 of capital) but still nets
+  more. Dec 14 + Dec 15 on the shared rows (80 seeds): 57 / 23 and 50 / 29.
+
+### What the tests check
+
+`test_power.py`: wins needed, power and seed counts, Dec 14's hand numbers, a simulation check with ties.
+`test_dec15_protocol.py`: frozen design, sizing from `statarb.power`, the dropped row's justification, a new cost
+stream, fresh seeds, one dev cell. `test_dec15_claims.py`: one cell reproduces, one cost per seed, verdicts recompute.
+`test_dec15_posthoc.py`: bucket, misestimate, effect and pooled tables. `test_universe_auto_z_enter.py`: the default
+is `"auto"` with OLS and fixed 2.0 with Kalman, tied to this verdict. `test_dec15_readme_numbers.py`: every number in
+this section.
+
+### Assumptions and limits
+
+- Synthetic planted universes (8 noise assets, 2 planted pairs with one shared half-life), OLS hedge, BH screen,
+  equal weight, no execution delay. Costs are explicit (spread + slippage per leg, drawn per seed) and every Sharpe
+  is out of sample (formation-only choices, trading-block returns).
+- Auto picks its level knowing the drawn cost. The post-hoc reading says that knowledge carries the edge, so a desk
+  that cannot measure its own cost should not expect it (`choice_bps` models that case).
+- The cost range and its log-uniform shape are choices, not measured desk costs; one draw per seed confounds cost
+  and seed within a bucket.
+
+### Weaknesses / next
+
+- The gain is modest (+0.08 to +0.11 median Sharpe) and only shown on synthetic universes with planted OU pairs.
+  It has not been checked on real prices.
+- Half-life 8 (and slower) is still decided by discovery: the screen rarely finds those pairs on 252 formation bars.
+- `auto` re-picks a level per pair and per block; with exec delay it was mixed on Dec 6, and this run has no delay.
+- The universe book still has no carry across blocks, unlike the single-pair book. Next: carry in the universe book.
+
 ## Dec 14 slice: under a random cost per seed, the universe book's per-block entry level is ahead but not significantly, so it ships OFF again
 
 Dec 6 tested `z_enter="auto"` in `universe_formation_backtest` at one frozen cost, 10 bps per leg, and its own
@@ -772,7 +864,7 @@ this section.
 - Two pre-registered tests (Dec 6, Dec 14) have now failed H1 in the universe book while passing H2, and both
   times half-life 3 went auto's way. A larger pre-registered run (about 60 seeds, from the power reading), limited
   to the rows where the screen finds pairs, would settle it. More seeds on the same rule are honest only if the
-  next protocol fixes the count before it runs.
+  next protocol fixes the count before it runs. Dec 15 ran it (60 seeds, sized first) and auto shipped ON; see that slice.
 - Half-life 8 is decided mostly by discovery, not by the entry level (median 0.12 selected pairs per block).
 - The universe book still has no carry across blocks, unlike the single-pair book.
 
